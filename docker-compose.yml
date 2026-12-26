@@ -1,0 +1,78 @@
+name: opspilot-app
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: opspilot-app-db
+    environment:
+      POSTGRES_USER: ${OPSPILOT_DB_USER:-opspilot}
+      POSTGRES_PASSWORD: ${OPSPILOT_DB_PASSWORD:-opspilot_dev_password}
+      POSTGRES_DB: ${OPSPILOT_DB_NAME:-opspilot}
+    ports:
+      - "127.0.0.1:${OPSPILOT_DB_PORT:-5437}:5432"
+    volumes:
+      - opspilot_app_pgdata:/var/lib/postgresql/data
+    networks:
+      - opspilot_app_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: opspilot-app-api
+    container_name: opspilot-app-api
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${OPSPILOT_DB_USER:-opspilot}:${OPSPILOT_DB_PASSWORD:-opspilot_dev_password}@db:5432/${OPSPILOT_DB_NAME:-opspilot}
+      DATABASE_ECHO: ${DATABASE_ECHO:-false}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3001,http://127.0.0.1:3001,http://localhost:5174,http://127.0.0.1:5174}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-45}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-700}
+      WORKER_ENABLED: "true"
+      WORKER_POLL_INTERVAL_SECONDS: "0.4"
+      WORKER_MAX_ATTEMPTS: "3"
+    ports:
+      - "${OPSPILOT_API_PORT:-8002}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - opspilot_app_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 10
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api
+    container_name: opspilot-app-web
+    ports:
+      - "${OPSPILOT_WEB_PORT:-3001}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - opspilot_app_net
+
+volumes:
+  opspilot_app_pgdata:
+    name: opspilot_app_pgdata
+
+networks:
+  opspilot_app_net:
+    name: opspilot_app_net

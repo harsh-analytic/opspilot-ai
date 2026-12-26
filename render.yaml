@@ -1,0 +1,37 @@
+# Render Blueprint for OpsPilot Backend API (LangGraph + PostgreSQL)
+# Note: DATABASE_URL is configured as sync: false so workspaces already using
+# their 1 free Render PostgreSQL DB can supply a free Neon/Supabase Postgres URL
+# (or attach a Render Postgres DB directly in the Dashboard).
+
+services:
+  - type: web
+    name: opspilot-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_ECHO
+        value: "false"
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: LLM_PROVIDER
+        value: groq
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: LLM_TIMEOUT_SECONDS
+        value: "45"
+      - key: LLM_MAX_TOKENS
+        value: "700"
+      - key: WORKER_ENABLED
+        value: "true"
+      - key: WORKER_POLL_INTERVAL_SECONDS
+        value: "0.4"
+      - key: WORKER_MAX_ATTEMPTS
+        value: "3"
