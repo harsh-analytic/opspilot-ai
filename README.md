@@ -1,6 +1,25 @@
 # OpsPilot — Autonomous Incident & PR Triage Agent (LangGraph)
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://opspilot-ai-nu.vercel.app)
+[![API Docs](https://img.shields.io/badge/API_Docs-Render_FastAPI-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://opspilot-api-v1ba.onrender.com/docs)
+[![CI](https://github.com/harsh-analytic/opspilot-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/harsh-analytic/opspilot-ai/actions/workflows/ci.yml)
+
+> **Live App:** https://opspilot-ai-nu.vercel.app · **API Docs:** https://opspilot-api-v1ba.onrender.com/docs · **API Health:** https://opspilot-api-v1ba.onrender.com/health *(Render Free tier + permanent Neon PostgreSQL + Groq `openai/gpt-oss-120b`; first request after inactivity may take ~30–50 s to cold-start)*
+
 OpsPilot is a stateful, multi-step **LangGraph** agent platform that ingests webhook events (GitHub PRs and service alerts), executes a checkpointed tool-calling workflow in a PostgreSQL-backed async queue (`SKIP LOCKED`), streams every node transition live via **Server-Sent Events (SSE)** to a React + TypeScript console, pauses at a true **Human-in-the-Loop (`interrupt`)** approval gate before risky write actions, and records per-node latency, token usage, estimated cost, and tool payloads in PostgreSQL.
+
+## Production Verification (Live, 2026-12-27)
+
+Verified end-to-end with headless Playwright against [`https://opspilot-ai-nu.vercel.app`](https://opspilot-ai-nu.vercel.app) → [`https://opspilot-api-v1ba.onrender.com`](https://opspilot-api-v1ba.onrender.com) (Neon PostgreSQL `AsyncPostgresSaver` + Groq `openai/gpt-oss-120b`):
+
+| Step | Result | Measured Output |
+| --- | --- | --- |
+| `GET /health` | PASS | `200 OK` in `416 ms` (`database: "ok"`, `checkpointer: "postgres"`, `worker_running: true`, `llm_provider: "groq"`) |
+| `Simulate Sev1 Incident` → HITL pause | PASS | Reached `Human-in-the-Loop Approval Required` via SSE in **`3,020 ms`** |
+| `Approve & Resume` → Post-Mortem | PASS | Resumed persisted Neon thread to `completed` + post-mortem in **`1,903 ms`** (`10` traces, `2,267` tokens, `$0.000778`) |
+| `Simulate Low-Sev Alert` → Auto-Approve | PASS | Completed via conditional `auto_approved` edge in **`3,936 ms`** (`9` traces, `2,080` tokens, `$0.000714`) |
+| Browser console / page errors | PASS | **`0` console errors, `0` page errors** |
+| Neon `opspilot-db` persistence | PASS | `checkpoint_blobs`, `checkpoints`, `job_queue`, `run_traces`, `workflow_runs` populated |
 
 ## Screenshots & Demo
 
@@ -85,14 +104,15 @@ GitHub Actions (`.github/workflows/ci.yml`) runs both suites on every push and p
 ```bash
 # Backend pytest suite (LangGraph HITL approve/reject, auto-approve edge, HMAC, idempotency, retry/dead-letter, Groq schema)
 uv run pytest -v
-# Latest run: 7 passed
+# Latest run: 8 passed
 
 # Frontend type-check & production build
 cd frontend && npm run build
 ```
 
-## Free-Tier Deployment (Render + Vercel)
+## Free-Tier Deployment (Render + Vercel + Neon PostgreSQL)
 
-1. **Backend (Render):** Deploy from [`render.yaml`](render.yaml) (Docker web service `opspilot-api`, `plan: free`, health check `/health`). Set `DATABASE_URL` (free Neon/Supabase PostgreSQL or Render Postgres), `GROQ_API_KEY`, and `CORS_ORIGINS`.
-2. **Frontend (Vercel):** Import `harsh-analytic/opspilot-ai` with **Root Directory** `frontend` (uses [`frontend/vercel.json`](frontend/vercel.json)). Set `VITE_API_URL` to your live Render URL.
-3. **Verify:** Run `uv run --with playwright python scripts/record_demo.py --url <your-vercel-url> --skip-video` to verify end-to-end HITL pause/resume and `0` console errors.
+1. **Database (Neon PostgreSQL):** Free-tier Neon Postgres (`aws-us-west-2`) stores `workflow_runs`, `job_queue`, `run_traces`, and LangGraph `AsyncPostgresSaver` checkpoints.
+2. **Backend (Render):** Deployed from [`render.yaml`](render.yaml) (Docker web service `opspilot-api`, `plan: free`, health check `/health`) at [`https://opspilot-api-v1ba.onrender.com`](https://opspilot-api-v1ba.onrender.com) with `DATABASE_URL`, `GROQ_API_KEY`, and `CORS_ORIGINS`.
+3. **Frontend (Vercel):** Deployed from `frontend` ([`frontend/vercel.json`](frontend/vercel.json)) at [`https://opspilot-ai-nu.vercel.app`](https://opspilot-ai-nu.vercel.app) with `VITE_API_URL=https://opspilot-api-v1ba.onrender.com`.
+4. **Verify:** Run `uv run --with playwright python scripts/record_demo.py --url https://opspilot-ai-nu.vercel.app --skip-video` to verify end-to-end HITL pause/resume and `0` console errors.
