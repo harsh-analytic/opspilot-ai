@@ -301,3 +301,13 @@ def test_groq_provider_sends_user_agent_and_validates_schema(monkeypatch):
 
     with pytest.raises(LlmProviderError):
         GroqLlmProvider(api_key="")._generate_sync("classify", "sys", "usr", ClassificationOutput)
+
+
+def test_neon_database_url_normalization():
+    from backend.app.core.config import Settings
+
+    raw = "postgresql://user:pass@ep-demo.us-west-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+    cfg = Settings(database_url=raw)
+    assert cfg.database_url == "postgresql+asyncpg://user:pass@ep-demo.us-west-2.aws.neon.tech/neondb?ssl=require"
+    assert cfg.psycopg_database_url == "postgresql://user:pass@ep-demo.us-west-2.aws.neon.tech/neondb?sslmode=require"
+
